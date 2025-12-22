@@ -47,8 +47,17 @@ class DNAGenerator:
     (1000, 150, 4)
     """
     
-    NUCLEOTIDES = np.array(['A', 'C', 'G', 'T'])
+    NUCLEOTIDES = np.array(['A', 'C', 'G', 'T'], dtype='U1')
     NUCLEOTIDE_TO_IDX = {'A': 0, 'C': 1, 'G': 2, 'T': 3}
+    
+    # Pre-computed mutation choices: for each base, the 3 other bases it can mutate to
+    # Avoids list allocation in hot loop
+    _MUTATION_CHOICES = (
+        (1, 2, 3),  # A can mutate to C, G, T
+        (0, 2, 3),  # C can mutate to A, G, T
+        (0, 1, 3),  # G can mutate to A, C, T
+        (0, 1, 2),  # T can mutate to A, C, G
+    )
     
     def __init__(
         self,
@@ -127,7 +136,8 @@ class DNAGenerator:
         xp = self._xp
         
         # Generate random indices based on nucleotide probabilities
-        indices = self._rng.choice(4, size=(n, length), p=self._probs)
+        # Use uint8 for minimal memory footprint (values 0-3 fit in 1 byte vs 8 bytes for int64)
+        indices = self._rng.choice(4, size=(n, length), p=self._probs).astype(xp.uint8)
         
         # Convert to requested encoding
         if encoding == "index":
@@ -151,15 +161,26 @@ class DNAGenerator:
         
         return result
     
-    def _to_onehot(self, indices: np.ndarray, n: int, length: int) -> np.ndarray:
-        """Convert index encoding to one-hot encoding."""
+    def _to_onehot(
+        self, 
+        indices: np.ndarray, 
+        n: int, 
+        length: int,
+        dtype: np.dtype = np.float32
+    ) -> np.ndarray:
+        """
+        Convert index encoding to one-hot encoding.
+        
+        Returns float32 by default for ML framework compatibility.
+        For memory-efficient storage, use dtype=np.uint8.
+        """
         xp = self._xp
-        onehot = xp.zeros((n, length, 4), dtype=xp.float32)
+        onehot = xp.zeros((n, length, 4), dtype=dtype)
         
         # Advanced indexing for one-hot conversion
         batch_idx = xp.arange(n)[:, None]
         pos_idx = xp.arange(length)[None, :]
-        onehot[batch_idx, pos_idx, indices] = 1.0
+        onehot[batch_idx, pos_idx, indices] = 1
         
         if self.use_gpu:
             return cp.asnumpy(onehot)
@@ -210,9 +231,8 @@ class DNAGenerator:
             mut_positions = xp.where(mutation_mask[i])[0]
             for pos in mut_positions:
                 original = mutated[i, pos]
-                # Pick a different nucleotide
-                choices = [x for x in range(4) if x != original]
-                mutated[i, pos] = self._rng.choice(choices)
+                # Pick a different nucleotide using pre-computed choices (avoids list allocation)
+                mutated[i, pos] = self._rng.choice(self._MUTATION_CHOICES[original])
         
         if self.use_gpu:
             mutated = cp.asnumpy(mutated)
@@ -236,7 +256,8 @@ class SequenceEvolver:
     - HKY85: Unequal base frequencies + transition/transversion bias
     """
     
-    TRANSITIONS = {(0, 2), (2, 0), (1, 3), (3, 1)}  # A<->G, C<->T
+    # Use frozenset for immutable set (hashable, signals immutability)
+    TRANSITIONS = frozenset(((0, 2), (2, 0), (1, 3), (3, 1)))  # A<->G, C<->T
     
     def __init__(
         self,

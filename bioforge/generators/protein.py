@@ -21,7 +21,8 @@ DEFAULT_AA_FREQUENCIES = {
     'S': 0.0656, 'T': 0.0534, 'W': 0.0108, 'Y': 0.0292, 'V': 0.0687
 }
 
-AMINO_ACIDS = list(DEFAULT_AA_FREQUENCIES.keys())
+# Use tuple for immutable static data (marginally faster lookups, signals immutability)
+AMINO_ACIDS = tuple(DEFAULT_AA_FREQUENCIES.keys())
 
 
 @dataclass 
@@ -124,7 +125,8 @@ class ProteinGenerator:
         """
         xp = self._xp
         
-        indices = self._rng.choice(20, size=(n, length), p=self._probs)
+        # Use uint8 for minimal memory (values 0-19 fit in 1 byte vs 8 bytes for int64)
+        indices = self._rng.choice(20, size=(n, length), p=self._probs).astype(xp.uint8)
         
         if encoding == "index":
             result = indices if not self.use_gpu else cp.asnumpy(indices)
@@ -146,14 +148,25 @@ class ProteinGenerator:
         
         return result
     
-    def _to_onehot(self, indices: np.ndarray, n: int, length: int) -> np.ndarray:
-        """Convert index encoding to one-hot encoding."""
+    def _to_onehot(
+        self, 
+        indices: np.ndarray, 
+        n: int, 
+        length: int,
+        dtype: np.dtype = np.float32
+    ) -> np.ndarray:
+        """
+        Convert index encoding to one-hot encoding.
+        
+        Returns float32 by default for ML framework compatibility.
+        For memory-efficient storage, use dtype=np.uint8.
+        """
         xp = self._xp
-        onehot = xp.zeros((n, length, 20), dtype=xp.float32)
+        onehot = xp.zeros((n, length, 20), dtype=dtype)
         
         batch_idx = xp.arange(n)[:, None]
         pos_idx = xp.arange(length)[None, :]
-        onehot[batch_idx, pos_idx, indices] = 1.0
+        onehot[batch_idx, pos_idx, indices] = 1
         
         if self.use_gpu:
             return cp.asnumpy(onehot)

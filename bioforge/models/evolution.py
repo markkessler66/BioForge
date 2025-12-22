@@ -11,8 +11,10 @@ from scipy.linalg import expm
 class SubstitutionModel(ABC):
     """Abstract base class for nucleotide substitution models."""
     
-    NUCLEOTIDES = ['A', 'C', 'G', 'T']
-    TRANSITIONS = {(0, 2), (2, 0), (1, 3), (3, 1)}  # A<->G, C<->T
+    # Use tuples for immutable static data
+    NUCLEOTIDES = ('A', 'C', 'G', 'T')
+    # frozenset for immutable set operations
+    TRANSITIONS = frozenset(((0, 2), (2, 0), (1, 3), (3, 1)))  # A<->G, C<->T
     
     def __init__(self, seed: Optional[int] = None):
         self._rng = np.random.default_rng(seed)
@@ -74,7 +76,8 @@ class SubstitutionModel(ABC):
             Evolved sequence.
         """
         P = self.transition_matrix(branch_length)
-        evolved = np.empty_like(sequence)
+        # Use uint8 for memory efficiency (values 0-3)
+        evolved = np.empty_like(sequence, dtype=np.uint8)
         
         for i, base in enumerate(sequence):
             evolved[i] = self._rng.choice(4, p=P[base])

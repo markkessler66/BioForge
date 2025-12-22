@@ -223,11 +223,14 @@ class SequenceDataset(Dataset if HAS_TORCH else object):
         seq = self.sequences[idx]
         
         if self.encoding == "onehot":
-            onehot = np.zeros((len(seq), self.num_classes), dtype=np.float32)
-            onehot[np.arange(len(seq)), seq] = 1.0
+            # Use uint8 for 75% memory savings (0/1 values don't need float32)
+            # PyTorch will convert to float in forward pass if needed
+            onehot = np.zeros((len(seq), self.num_classes), dtype=np.uint8)
+            onehot[np.arange(len(seq)), seq] = 1
             seq = torch.from_numpy(onehot)
         else:
-            seq = torch.from_numpy(seq.astype(np.int64))
+            # Use int8 for index encoding (values 0-19 for protein, 0-3 for DNA)
+            seq = torch.from_numpy(seq.astype(np.int8))
         
         if self.labels is not None:
             label = self.labels[idx]

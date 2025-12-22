@@ -57,6 +57,9 @@ all = [
     "bioforge[gpu,ml,dev]",
 ]
 
+[project.scripts]
+bioforge = "bioforge.registry.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/markkessler66/bioforge"
 Documentation = "https://github.com/markkessler66/bioforge#readme"
